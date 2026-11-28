@@ -477,7 +477,22 @@ Live application URL will be added after deployment.
 
 
 \## AI-Assisted Development
+ ## Live Deployment
 
+- **Live Website:** https://route-lock-dusky.vercel.app/
+- **Backend API:** https://routelock-x8of.onrender.com
+- **API Documentation:** https://routelock-x8of.onrender.com/docs
+- **Health Check:** https://routelock-x8of.onrender.com/health
+
+### Deployment Status
+
+- Frontend: Vercel
+- Backend: Render
+- Database: Neon PostgreSQL
+- Automated Tests: 13/13 passed
+- Live Application Testing: Successful
+
+**Note:** The Render free instance may take 50 seconds or more to respond after inactivity.
 
 
 AI tools were used to assist with implementation, debugging, testing and documentation.
