@@ -45,6 +45,7 @@ class TripCreateRequest(BaseModel):
 
 
 class TripResponse(BaseModel):
+    seat_map: dict[int, str] = Field(default_factory=dict)
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -74,6 +75,7 @@ class TripReconciliationResponse(BaseModel):
 
 
 class HoldCreateRequest(BaseModel):
+    seat_numbers: list[int] | None = Field(default=None, max_length=100000)
     trip_id: int = Field(gt=0)
     quantity: int = Field(gt=0, le=100000)
 
@@ -90,6 +92,7 @@ class TripSummary(BaseModel):
 
 
 class ReservationResponse(BaseModel):
+    seat_numbers: list[int] = Field(default_factory=list)
     model_config = ConfigDict(from_attributes=True)
 
     id: int

@@ -157,3 +157,19 @@ class IdempotencyRecord(Base):
     )
 
     reservation: Mapped[Reservation] = relationship(back_populates="idempotency_records")
+
+
+from sqlalchemy import Boolean, text
+
+class SeatAssignment(Base):
+    __tablename__ = "seat_assignments"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    trip_id: Mapped[int] = mapped_column(ForeignKey("trips.id"), nullable=False)
+    reservation_id: Mapped[int] = mapped_column(ForeignKey("reservations.id"), nullable=False, index=True)
+    seat_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    __table_args__ = (
+        CheckConstraint("seat_number > 0"),
+        UniqueConstraint("reservation_id", "seat_number"),
+        Index("uq_active_trip_seat", "trip_id", "seat_number", unique=True, postgresql_where=text("active")),
+    )

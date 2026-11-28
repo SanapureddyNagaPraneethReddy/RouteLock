@@ -1,9 +1,10 @@
 import { api } from './api';
 
-export async function holdSeats(tripId, quantity) {
+export async function holdSeats(tripId, quantity, seatNumbers) {
   const { data } = await api.post('/reservations/hold', {
     trip_id: tripId,
     quantity,
+    seat_numbers: seatNumbers,
   });
   return data;
 }

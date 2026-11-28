@@ -10,6 +10,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, joinedload
 
 from app.database import HOLD_TTL_SECONDS
+from app import seats
+from app.models import SeatAssignment
 from app.models import IdempotencyRecord, Reservation, ReservationStatus, Trip, User, UserRole
 from app.schemas import (
     HoldCreateRequest,
@@ -60,6 +62,7 @@ def _expire_holds_for_locked_trip(db: Session, trip: Trip) -> int:
     released_seats = 0
     for hold in expired_holds:
         hold.status = ReservationStatus.EXPIRED.value
+        seats.release(db, hold.id)
         released_seats += hold.quantity
 
     if released_seats > 0:
@@ -107,13 +110,14 @@ def reconcile_expired_holds(db: Session, trip_ids: list[int] | None = None) -> i
     return total_released
 
 
-def _serialize_reservation(reservation: Reservation, trip: Trip) -> dict[str, Any]:
+def _serialize_reservation(db: Session, reservation: Reservation, trip: Trip) -> dict[str, Any]:
     """Serialize a reservation with trip summary into JSON-safe dict."""
     model = ReservationResponse(
         id=reservation.id,
         trip_id=reservation.trip_id,
         user_id=reservation.user_id,
         quantity=reservation.quantity,
+        seat_numbers=seats.numbers(db, reservation.id),
         status=ReservationStatus(reservation.status),
         expires_at=reservation.expires_at,
         confirmed_at=reservation.confirmed_at,
@@ -213,11 +217,15 @@ def list_trips_with_availability(db: Session) -> list[TripResponse]:
 def get_trip_with_availability(db: Session, trip_id: int) -> TripResponse:
     """Reconcile expired holds for a trip and return its live seat availability."""
     reconcile_expired_holds(db, [trip_id])
-    trip = db.get(Trip, trip_id)
+    trip = db.execute(select(Trip).where(Trip.id == trip_id).with_for_update()).scalar_one_or_none()
     if trip is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    _expire_holds_for_locked_trip(db, trip)
+    seat_map = seats.inventory(db, trip)
     counts = _trip_status_counts(db, [trip_id]).get(trip_id, {})
+    db.commit()
     return TripResponse(
+        seat_map=seat_map,
         id=trip.id,
         organiser_id=trip.organiser_id,
         title=trip.title,
@@ -291,6 +299,16 @@ def create_hold(
             detail=f"Insufficient seats available (requested {payload.quantity}, available {trip.available_seats})",
         )
 
+    occupied = seats.inventory(db, trip)
+    chosen = payload.seat_numbers
+    if chosen is None:
+        chosen = [n for n in range(1, trip.total_seats + 1) if n not in occupied][:payload.quantity]
+    if len(chosen) != payload.quantity or len(set(chosen)) != len(chosen) or any(n < 1 or n > trip.total_seats for n in chosen):
+        db.rollback()
+        raise HTTPException(422, "Invalid seat selection")
+    if any(n in occupied for n in chosen):
+        db.commit()
+        raise HTTPException(409, "Selected seat is no longer available")
     trip.available_seats -= payload.quantity
     _, expires_at = _db_now_and_expiry(db, hold_ttl_seconds)
 
@@ -302,6 +320,9 @@ def create_hold(
         expires_at=expires_at,
     )
     db.add(reservation)
+    db.flush()
+    for n in chosen:
+        db.add(SeatAssignment(trip_id=trip.id, reservation_id=reservation.id, seat_number=n, active=True))
     db.commit()
     db.refresh(reservation)
     db.refresh(trip)
@@ -311,6 +332,7 @@ def create_hold(
         trip_id=reservation.trip_id,
         user_id=reservation.user_id,
         quantity=reservation.quantity,
+        seat_numbers=seats.numbers(db, reservation.id),
         status=ReservationStatus(reservation.status),
         expires_at=reservation.expires_at,
         confirmed_at=reservation.confirmed_at,
@@ -410,7 +432,7 @@ def confirm_reservation(
         db.flush()
         db.refresh(reservation)
         response_status = status.HTTP_200_OK
-        response_body = _serialize_reservation(reservation, trip)
+        response_body = _serialize_reservation(db, reservation, trip)
     elif reservation.status == ReservationStatus.EXPIRED.value:
         response_status = status.HTTP_409_CONFLICT
         response_body = {"detail": "Reservation hold has expired"}
@@ -457,6 +479,7 @@ def cancel_reservation(db: Session, user: User, reservation_id: int) -> Reservat
         ReservationStatus.CONFIRMED.value,
     ):
         reservation.status = ReservationStatus.CANCELLED.value
+        seats.release(db, reservation.id)
         reservation.cancelled_at = _db_now(db)
         reservation.expires_at = None
         trip.available_seats += reservation.quantity
@@ -468,6 +491,7 @@ def cancel_reservation(db: Session, user: User, reservation_id: int) -> Reservat
             trip_id=reservation.trip_id,
             user_id=reservation.user_id,
             quantity=reservation.quantity,
+            seat_numbers=seats.numbers(db, reservation.id),
             status=ReservationStatus(reservation.status),
             expires_at=reservation.expires_at,
             confirmed_at=reservation.confirmed_at,
@@ -526,6 +550,7 @@ def list_user_reservations(db: Session, user: User) -> list[ReservationResponse]
             trip_id=res.trip_id,
             user_id=res.user_id,
             quantity=res.quantity,
+            seat_numbers=seats.numbers(db, res.id),
             status=ReservationStatus(res.status),
             expires_at=res.expires_at,
             confirmed_at=res.confirmed_at,
@@ -565,6 +590,7 @@ def get_user_reservation(db: Session, user: User, reservation_id: int) -> Reserv
         trip_id=reservation.trip_id,
         user_id=reservation.user_id,
         quantity=reservation.quantity,
+        seat_numbers=seats.numbers(db, reservation.id),
         status=ReservationStatus(reservation.status),
         expires_at=reservation.expires_at,
         confirmed_at=reservation.confirmed_at,

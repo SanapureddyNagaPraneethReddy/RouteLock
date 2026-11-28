@@ -8,8 +8,6 @@ import {
   KeyRound,
   Lock,
   MapPin,
-  Minus,
-  Plus,
   RefreshCw,
   XCircle,
 } from 'lucide-react';
@@ -46,7 +44,8 @@ export function ReserveTripPage() {
 
   const [trip, setTrip] = useState(null);
   const [reservation, setReservation] = useState(null);
-  const [quantity, setQuantity] = useState(1);
+  const [selected, setSelected] = useState([]);
+  const quantity = selected.length;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -64,10 +63,7 @@ export function ReserveTripPage() {
       try {
         const tripData = await getTrip(tripId);
         setTrip(tripData);
-        setQuantity((prev) => {
-          if (tripData.available_seats <= 0) return 1;
-          return Math.min(Math.max(1, prev), tripData.available_seats);
-        });
+        setSelected((prev) => prev.filter(n => n <= tripData.total_seats && !tripData.seat_map?.[n]));
 
         if (holdIdParam) {
           const resData = await getReservation(holdIdParam);
@@ -94,11 +90,11 @@ export function ReserveTripPage() {
   }, [loadState]);
 
   const handleCreateHold = async () => {
-    if (!trip || submittingHold) return;
+    if (!trip || submittingHold || !quantity) return;
     setActionError('');
     setSubmittingHold(true);
     try {
-      const created = await holdSeats(trip.id, quantity);
+      const created = await holdSeats(trip.id, quantity, selected);
       setReservation(created);
       setSearchParams({ holdId: String(created.id) }, { replace: true });
       const refreshedTrip = await getTrip(trip.id);
@@ -244,7 +240,7 @@ export function ReserveTripPage() {
             <div>
               <span className="eyebrow">
                 <Lock size={14} />
-                Quantity-Based Seat Reservation
+                Choose Your Seats
               </span>
               <h1 className="font-display" style={{ fontSize: 30, marginTop: 8 }}>
                 {trip.title}
@@ -281,58 +277,23 @@ export function ReserveTripPage() {
 
           {!reservation && (
             <>
-              <div
-                style={{
-                  padding: 18,
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--bg-elevated)',
-                  border: '1px solid var(--border-subtle)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 16,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600 }}>Select Number of Seats</div>
-                  <div style={{ fontSize: 13, color: 'var(--text-secondary)', marginTop: 3 }}>
-                    RouteLock manages coach capacity atomically—no manual seat numbering required.
-                  </div>
+              <div style={{maxWidth: 340, display: 'grid', gap: 10}}>
+                <strong>Front of coach</strong>
+                <small>Gray: available · Gold: selected · Red: booked · Brown: held</small>
+                <div style={{display: 'grid', gridTemplateColumns: 'repeat(2, 1fr) 20px repeat(2, 1fr)', gap: 8, maxHeight: 440, overflowY: 'auto'}}>
+                  {Array.from({length: trip.total_seats}, (_, i) => i + 1).map(n => {
+                    const state = trip.seat_map?.[n];
+                    const chosen = selected.includes(n);
+                    return <button key={n} type="button" aria-label={`Seat ${n}: ${state || (chosen ? 'selected' : 'available')}`} aria-pressed={chosen} disabled={!!state || submittingHold} onClick={() => setSelected(prev => prev.includes(n) ? prev.filter(x => x !== n) : [...prev, n].sort((a,b) => a-b))} style={{gridColumn: (n-1)%4+((n-1)%4 >= 2 ? 2 : 1), padding: 10, borderRadius: 8, border: '1px solid #65542d', background: state === 'CONFIRMED' ? '#713333' : state === 'HELD' ? '#946124' : chosen ? '#d4af37' : '#303034', color: chosen && !state ? '#111' : '#fff', cursor: state ? 'not-allowed' : 'pointer'}}>{n}</button>;
+                  })}
                 </div>
-
-                <div className="qty-control">
-                  <button
-                    type="button"
-                    className="qty-btn"
-                    aria-label="Decrease seat quantity"
-                    disabled={quantity <= 1 || submittingHold || trip.available_seats <= 0}
-                    onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                  >
-                    <Minus size={16} />
-                  </button>
-                  <span
-                    className="mono"
-                    style={{ minWidth: 32, textAlign: 'center', fontSize: 18, fontWeight: 700 }}
-                  >
-                    {quantity}
-                  </span>
-                  <button
-                    type="button"
-                    className="qty-btn"
-                    aria-label="Increase seat quantity"
-                    disabled={quantity >= trip.available_seats || submittingHold || trip.available_seats <= 0}
-                    onClick={() => setQuantity((q) => Math.min(trip.available_seats, q + 1))}
-                  >
-                    <Plus size={16} />
-                  </button>
-                </div>
+                <small>Selected: {selected.join(', ') || 'None'}</small>
               </div>
 
               <button
                 type="button"
                 className="btn btn-gold btn-lg"
-                disabled={trip.available_seats <= 0 || submittingHold}
+                disabled={trip.available_seats <= 0 || !quantity || submittingHold || selected.some(n => trip.seat_map?.[n])}
                 onClick={handleCreateHold}
               >
                 <Lock size={17} />
@@ -481,6 +442,8 @@ export function ReserveTripPage() {
             <div className="summary-row">
               <span style={{ color: 'var(--text-secondary)' }}>Seat Quantity</span>
               <span>{activeQuantity}</span>
+            </div>
+            <div className="summary-row"><span>Seat numbers</span><span>{(reservation ? reservation.seat_numbers || [] : selected).join(', ') || 'None'}</span>
             </div>
             <div className="summary-row">
               <span style={{ color: 'var(--text-secondary)' }}>Live Seats Open</span>
