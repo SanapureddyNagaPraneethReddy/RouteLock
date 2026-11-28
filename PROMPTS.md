@@ -501,3 +501,59 @@ The first three prompts preserve the original recorded requests. Later developme
 RouteLock demonstrates practical full-stack development, PostgreSQL transaction management, concurrency handling, authentication, idempotency and database-level reservation integrity.
 
 All 13 automated integration tests passed before cloud deployment.
+---
+
+## Phase 9 – Cloud Deployment
+
+**AI Tool:** ChatGPT
+
+### Backend Deployment
+
+- Deployed FastAPI on Render.
+- Configured Neon PostgreSQL connectivity.
+- Configured environment variables securely.
+- Verified the live backend health endpoint.
+
+Backend URL: https://routelock-x8of.onrender.com
+
+Verified health response:
+
+```json
+{
+  "status": "ok",
+  "database": "connected"
+}
+```
+
+### Frontend Deployment
+
+- Deployed the React Vite frontend on Vercel.
+- Configured VITE_API_URL to connect to the Render backend.
+- Redeployed the frontend after environment configuration.
+
+Live website: https://route-lock-dusky.vercel.app/
+
+### Live Application Verification
+
+- Customer registration and login.
+- Trip browsing.
+- Individual seat selection.
+- Temporary seat holds.
+- Booking confirmation.
+- Booking history.
+- Cancellation and seat restoration.
+- Page refresh.
+
+All listed features were reported working during live manual testing.
+
+### Final Results
+
+- Automated tests: 13 passed.
+- Failed tests: 0.
+- Backend deployment: Successful.
+- Frontend deployment: Successful.
+- Database connection: Verified.
+- Live application testing: Successful.
+- GitHub repository: Uploaded.
+
+The application is ready for final submission checks.
